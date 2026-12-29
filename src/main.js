@@ -11,13 +11,36 @@ const LEVELS = [
   { id: 5, name: "Quadrupole Core", temp: "1400°C" },
 ];
 
+const CHAMBER = {
+  pad: 22,
+  wall: 34,
+  margin: 18,
+};
+
+function getChamberBounds() {
+  const minX = CHAMBER.pad + CHAMBER.wall + CHAMBER.margin;
+  const minY = CHAMBER.pad + CHAMBER.wall + CHAMBER.margin;
+  const maxX = canvas.width - (CHAMBER.pad + CHAMBER.wall + CHAMBER.margin);
+  const maxY = canvas.height - (CHAMBER.pad + CHAMBER.wall + CHAMBER.margin);
+  return { minX, minY, maxX, maxY };
+}
+
+function clampToChamber(x, y) {
+  const { minX, minY, maxX, maxY } = getChamberBounds();
+  return {
+    x: Math.max(minX, Math.min(maxX, x)),
+    y: Math.max(minY, Math.min(maxY, y)),
+  };
+}
+
 const state = {
   screen: "menu", // "menu" | "playing"
   selectedLevel: 1,
   lastTime: 0,
   elapsed: 0,
   running: true,
-  player: { x: 480, y: 270, targetX: 480, targetY: 270 },
+  player: { x: 480, y: 270, targetX: 480, targetY: 270, speed: 340 },
+  keys: new Set(),
   ions: [],
 };
 
@@ -133,8 +156,23 @@ canvas.addEventListener("mousemove", (e) => {
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / rect.width;
   const scaleY = canvas.height / rect.height;
-  state.player.targetX = (e.clientX - rect.left) * scaleX;
-  state.player.targetY = (e.clientY - rect.top) * scaleY;
+  const clamped = clampToChamber(
+    (e.clientX - rect.left) * scaleX,
+    (e.clientY - rect.top) * scaleY
+  );
+  state.player.targetX = clamped.x;
+  state.player.targetY = clamped.y;
+});
+
+window.addEventListener("keydown", (e) => {
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code)) {
+    state.keys.add(e.code);
+    if (state.screen === "playing") e.preventDefault();
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  state.keys.delete(e.code);
 });
 
 function getWindingTubePoint(t) {
@@ -148,10 +186,34 @@ function getWindingTubePoint(t) {
 function update(dt) {
   state.elapsed += dt;
 
-  // Smoothly move player indicator toward pointer
-  const lerp = Math.min(1, dt * 10);
-  state.player.x += (state.player.targetX - state.player.x) * lerp;
-  state.player.y += (state.player.targetY - state.player.y) * lerp;
+  // Keyboard movement (WASD + Arrow Keys)
+  if (state.screen === "playing") {
+    let dx = 0;
+    let dy = 0;
+    if (state.keys.has("ArrowLeft") || state.keys.has("KeyA")) dx -= 1;
+    if (state.keys.has("ArrowRight") || state.keys.has("KeyD")) dx += 1;
+    if (state.keys.has("ArrowUp") || state.keys.has("KeyW")) dy -= 1;
+    if (state.keys.has("ArrowDown") || state.keys.has("KeyS")) dy += 1;
+
+    if (dx !== 0 || dy !== 0) {
+      const len = Math.hypot(dx, dy);
+      const clamped = clampToChamber(
+        state.player.targetX + (dx / len) * state.player.speed * dt,
+        state.player.targetY + (dy / len) * state.player.speed * dt
+      );
+      state.player.targetX = clamped.x;
+      state.player.targetY = clamped.y;
+    }
+  }
+
+  // Smoothly move player indicator toward target and clamp inside chamber
+  const lerp = Math.min(1, dt * 12);
+  const next = clampToChamber(
+    state.player.x + (state.player.targetX - state.player.x) * lerp,
+    state.player.y + (state.player.targetY - state.player.y) * lerp
+  );
+  state.player.x = next.x;
+  state.player.y = next.y;
 
   // Advance drifting ions along the winding tube
   for (const ion of state.ions) {
@@ -385,6 +447,14 @@ function render() {
 
   if (state.screen === "playing") {
     drawPlayerIndicator();
+
+    // Control instructions bar
+    ctx.save();
+    ctx.fillStyle = "rgba(184, 155, 132, 0.85)";
+    ctx.font = "500 12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Controls: Mouse or WASD / Arrow Keys  |  Stay inside the Kiln Chamber", width / 2, height - 10);
+    ctx.restore();
   }
 }
 
