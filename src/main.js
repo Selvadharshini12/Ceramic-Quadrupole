@@ -49,8 +49,11 @@ const state = {
 for (let i = 0; i < 18; i++) {
   state.ions.push({
     t: i / 18,
+    baseSpeed: 0.06 + (i % 4) * 0.015,
     speed: 0.06 + (i % 4) * 0.015,
     offset: ((i % 3) - 1) * 10,
+    velOffset: 0,
+    stability: 0.55,
     radius: 4 + (i % 3),
     positive: i % 2 === 0,
     hitTimer: 0,
@@ -233,11 +236,10 @@ function update(dt) {
   state.player.x = next.x;
   state.player.y = next.y;
 
-  // Advance drifting ions along the winding tube & apply alternate-driven quadrupole physics
+  // Advance drifting ions along the winding tube & apply balanced quadrupole focusing
   const lvl = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
   const activeNodes = lvl.nodes;
   for (const ion of state.ions) {
-    ion.t = (ion.t + ion.speed * dt) % 1;
     // Quadrupole focusing/deflection near the center of the chamber (t ~ 0.5)
     const distFromCenter = Math.abs(ion.t - 0.5);
     if (distFromCenter < 0.24) {
@@ -246,15 +248,25 @@ function update(dt) {
         (state.fieldMode === "A" && ion.positive) ||
         (state.fieldMode === "B" && !ion.positive);
       if (matchesMode) {
-        // Focus matching ions toward the tube center
-        ion.offset += (0 - ion.offset) * 3.5 * fieldStrength * dt;
+        // Focus matching ions: pull toward center, damp vertical velocity, increase stability & speed
+        ion.velOffset += (-ion.offset * 4 - ion.velOffset * 3) * fieldStrength * dt;
+        ion.stability = Math.min(1, ion.stability + 0.55 * fieldStrength * dt);
+        ion.speed = Math.min(ion.baseSpeed * 1.35, ion.speed + 0.03 * dt);
       } else {
-        // Deflect non-matching ions outward
+        // Deflect non-matching ions: push outward, reduce stability & speed
         const dir = ion.offset >= 0 ? 1 : -1;
-        ion.offset += dir * 24 * fieldStrength * dt;
+        ion.velOffset += dir * 28 * fieldStrength * dt;
+        ion.stability = Math.max(0, ion.stability - 0.45 * fieldStrength * dt);
+        ion.speed = Math.max(ion.baseSpeed * 0.7, ion.speed - 0.025 * dt);
       }
-      ion.offset = Math.max(-18, Math.min(18, ion.offset));
+    } else {
+      // Gradual relaxation outside the quadrupole core
+      ion.velOffset *= Math.max(0, 1 - 1.5 * dt);
+      ion.speed += (ion.baseSpeed - ion.speed) * 1.5 * dt;
     }
+
+    ion.offset = Math.max(-20, Math.min(20, ion.offset + ion.velOffset * dt));
+    ion.t = (ion.t + ion.speed * dt) % 1;
 
     if (ion.hitTimer > 0) ion.hitTimer = Math.max(0, ion.hitTimer - dt);
 
@@ -496,9 +508,18 @@ function drawDriftingIons() {
     ctx.lineTo(x, y);
     ctx.stroke();
 
+    // Unstable ion warning ring
+    if (ion.stability < 0.35) {
+      ctx.strokeStyle = "rgba(255, 92, 92, 0.75)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, ion.radius + 3.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // Outer glow + core
     ctx.fillStyle = ion.hitTimer > 0 ? "#ffffff" : baseColor;
-    ctx.shadowColor = glowColor;
+    ctx.shadowColor = ion.stability < 0.35 ? "#ff5c5c" : glowColor;
     ctx.shadowBlur = ion.hitTimer > 0 ? 16 : 10;
     ctx.beginPath();
     ctx.arc(x, y, ion.radius, 0, Math.PI * 2);
