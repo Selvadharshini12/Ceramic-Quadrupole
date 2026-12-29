@@ -45,6 +45,10 @@ const state = {
   player: { x: 480, y: 270, targetX: 480, targetY: 270, speed: 340 },
   keys: new Set(),
   ions: [],
+  obstacles: [
+    { x: 300, y: 155, r: 16, hitTimer: 0 },
+    { x: 660, y: 385, r: 16, hitTimer: 0 },
+  ],
 };
 
 // Initialize drifting ions
@@ -276,9 +280,11 @@ function update(dt) {
     if (ion.offset > 12) {
       ion.offset = 12;
       ion.velOffset = -Math.abs(ion.velOffset) * 0.4;
+      ion.hitTimer = Math.max(ion.hitTimer, 0.15);
     } else if (ion.offset < -12) {
       ion.offset = -12;
       ion.velOffset = Math.abs(ion.velOffset) * 0.4;
+      ion.hitTimer = Math.max(ion.hitTimer, 0.15);
     }
 
     const prevT = ion.t;
@@ -305,8 +311,53 @@ function update(dt) {
       const dist = Math.hypot(ix - state.player.x, iy - state.player.y);
       if (dist < 16 + ion.radius) {
         ion.hitTimer = 0.45;
-        ion.offset = Math.max(-18, Math.min(18, ion.offset + (iy >= state.player.y ? 10 : -10)));
+        ion.offset = Math.max(-12, Math.min(12, ion.offset + (iy >= state.player.y ? 8 : -8)));
         sound.playTone(ion.positive ? 660 : 440, 0.07, "sine");
+      }
+    }
+  }
+
+  // Pairwise ion-to-ion collision resolution (prevent overlaps)
+  for (let i = 0; i < state.ions.length; i++) {
+    const a = state.ions[i];
+    const pa = getWindingTubePoint(a.t);
+    for (let j = i + 1; j < state.ions.length; j++) {
+      const b = state.ions[j];
+      const pb = getWindingTubePoint(b.t);
+      const dx = pb.x - pa.x;
+      const dy = (pb.y + b.offset) - (pa.y + a.offset);
+      const dist = Math.hypot(dx, dy);
+      const minDist = a.radius + b.radius + 2;
+      if (dist > 0.001 && dist < minDist) {
+        const overlap = (minDist - dist) * 0.5;
+        const ny = dy / dist;
+        a.offset = Math.max(-12, Math.min(12, a.offset - ny * overlap));
+        b.offset = Math.max(-12, Math.min(12, b.offset + ny * overlap));
+        a.t = (a.t - 0.002 + 1) % 1;
+        b.t = (b.t + 0.002) % 1;
+      }
+    }
+  }
+
+  // Player-to-kiln obstacle collision resolution
+  for (const obs of state.obstacles) {
+    if (obs.hitTimer > 0) obs.hitTimer = Math.max(0, obs.hitTimer - dt);
+    if (state.screen === "playing") {
+      const dx = state.player.x - obs.x;
+      const dy = state.player.y - obs.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = 16 + obs.r;
+      if (dist > 0.001 && dist < minDist) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        state.player.x = obs.x + nx * minDist;
+        state.player.y = obs.y + ny * minDist;
+        state.player.targetX = state.player.x;
+        state.player.targetY = state.player.y;
+        if (obs.hitTimer === 0) {
+          obs.hitTimer = 0.25;
+          sound.playTone(180, 0.06, "triangle");
+        }
       }
     }
   }
@@ -623,12 +674,33 @@ function drawPlayerIndicator() {
   ctx.restore();
 }
 
+function drawObstacles() {
+  ctx.save();
+  for (const obs of state.obstacles) {
+    ctx.fillStyle = obs.hitTimer > 0 ? "#5a3220" : "#3a2116";
+    ctx.strokeStyle = obs.hitTimer > 0 ? "#ff9e44" : "#8c5a3c";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(obs.x, obs.y, obs.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#b89b84";
+    ctx.font = "600 9px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("BAFFLE", obs.x, obs.y);
+  }
+  ctx.restore();
+}
+
 function render() {
   const { width, height } = canvas;
   ctx.clearRect(0, 0, width, height);
 
   drawKilnChamber(width, height);
   drawWindingTube();
+  drawObstacles();
   drawQuadrupoleAssembly(width / 2, height / 2);
   drawDriftingIons();
 
