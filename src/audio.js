@@ -6,14 +6,18 @@ class SoundManager {
   }
 
   _ensureContext() {
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
       }
-    }
-    if (this.ctx && this.ctx.state === "suspended") {
-      this.ctx.resume();
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+    } catch {
+      this.ctx = null;
     }
   }
 
@@ -51,9 +55,23 @@ class SoundManager {
     this.playTone(520, 0.08, "triangle");
   }
 
+  playFieldSwitch(mode) {
+    this.playTone(mode === "A" ? 480 : 360, 0.09, "sine");
+  }
+
+  playCollision() {
+    this.playTone(190, 0.08, "triangle");
+  }
+
   playStart() {
     this.playTone(392, 0.12, "sine");
     setTimeout(() => this.playTone(587.33, 0.18, "sine"), 70);
+  }
+
+  playVictory() {
+    this.playTone(523.25, 0.12, "sine");
+    setTimeout(() => this.playTone(659.25, 0.12, "sine"), 90);
+    setTimeout(() => this.playTone(783.99, 0.22, "sine"), 180);
   }
 }
 
