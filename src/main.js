@@ -47,6 +47,7 @@ const state = {
   lastTime: 0,
   elapsed: 0,
   running: true,
+  paused: false,
   player: { x: 480, y: 270, targetX: 480, targetY: 270, speed: 340 },
   trailHistory: [],
   shadow: { x: 480, y: 270, active: false, hitTimer: 0 },
@@ -105,6 +106,7 @@ const btnInstructions = document.getElementById("btn-instructions");
 const btnLevelsBack = document.getElementById("btn-levels-back");
 const btnInstructionsBack = document.getElementById("btn-instructions-back");
 const btnHudMenu = document.getElementById("btn-hud-menu");
+const btnHudPause = document.getElementById("btn-hud-pause");
 const btnHudMute = document.getElementById("btn-hud-mute");
 const btnMute = document.getElementById("btn-mute");
 const volumeSlider = document.getElementById("volume-slider");
@@ -166,6 +168,8 @@ function updateHud() {
 
 function startGame() {
   state.screen = "playing";
+  state.paused = false;
+  btnHudPause.textContent = "Pause";
   state.score = 0;
   state.targetScore = 8 + state.selectedLevel * 2;
   state.energy = 100;
@@ -247,8 +251,16 @@ function toggleMute() {
   if (!nextMuted) sound.playClick();
 }
 
+function togglePause() {
+  if (state.screen !== "playing") return;
+  state.paused = !state.paused;
+  btnHudPause.textContent = state.paused ? "Resume" : "Pause";
+  sound.playClick();
+}
+
 btnMute.addEventListener("click", toggleMute);
 btnHudMute.addEventListener("click", toggleMute);
+btnHudPause.addEventListener("click", togglePause);
 
 volumeSlider.addEventListener("input", (e) => {
   sound.setVolume(Number(e.target.value) / 100);
@@ -286,10 +298,16 @@ window.addEventListener("keydown", (e) => {
     if (state.screen === "playing") e.preventDefault();
   }
   if (e.code === "Space" && !e.repeat) {
-    if (state.screen === "playing") {
+    if (state.screen === "playing" && !state.paused) {
       e.preventDefault();
       toggleFieldMode();
     }
+  }
+  if ((e.code === "KeyP" || e.code === "Escape") && !e.repeat) {
+    togglePause();
+  }
+  if (e.code === "KeyR" && !e.repeat && state.screen === "playing") {
+    startGame();
   }
 });
 
@@ -309,6 +327,7 @@ function getWindingTubePoint(t) {
 }
 
 function update(dt) {
+  if (state.paused && state.screen === "playing") return;
   state.elapsed += dt;
   if (state.screen === "playing") {
     state.stageTime += dt;
@@ -966,11 +985,25 @@ function render() {
     ctx.font = "500 12px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(
-      `Controls: Mouse or WASD / Arrows  |  Space / Click: Switch Field [Mode ${state.fieldMode}]`,
+      `Controls: Mouse or WASD / Arrows  |  Space / Click: Field [Mode ${state.fieldMode}]  |  P: Pause  |  R: Restart`,
       width / 2,
       height - 10
     );
     ctx.restore();
+
+    if (state.paused) {
+      ctx.save();
+      ctx.fillStyle = "rgba(16, 10, 7, 0.65)";
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "#f3e3d3";
+      ctx.font = "700 28px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("PAUSED", width / 2, height / 2 - 8);
+      ctx.fillStyle = "#b89b84";
+      ctx.font = "14px system-ui, sans-serif";
+      ctx.fillText("Press P or Resume to continue  |  R to Restart", width / 2, height / 2 + 22);
+      ctx.restore();
+    }
   }
 }
 
