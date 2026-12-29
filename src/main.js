@@ -83,6 +83,12 @@ const hudFieldEl = document.getElementById("hud-field");
 const hudResourceEl = document.getElementById("hud-resource");
 const hudTimerEl = document.getElementById("hud-timer");
 const hudStatusEl = document.getElementById("hud-status");
+const victoryOverlay = document.getElementById("victory-overlay");
+const victoryTitleEl = document.getElementById("victory-title");
+const victoryStatsEl = document.getElementById("victory-stats");
+const btnNextLevel = document.getElementById("btn-next-level");
+const btnReplayLevel = document.getElementById("btn-replay-level");
+const btnVictoryMenu = document.getElementById("btn-victory-menu");
 
 const btnPlay = document.getElementById("btn-play");
 const btnLevels = document.getElementById("btn-levels");
@@ -146,8 +152,19 @@ function startGame() {
   state.energy = 100;
   state.stageTime = 0;
   menuOverlay.classList.add("hidden");
+  victoryOverlay.classList.add("hidden");
   hudEl.classList.remove("hidden");
   updateHud();
+  sound.playStart();
+}
+
+function triggerVictory() {
+  const lvl = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
+  state.screen = "victory";
+  victoryTitleEl.textContent = `Level ${lvl.id}: ${lvl.name} Cleared!`;
+  victoryStatsEl.textContent = `Aligned ${state.score}/${state.targetScore} ions in ${formatTime(state.stageTime)}`;
+  btnNextLevel.classList.toggle("hidden", state.selectedLevel >= LEVELS.length);
+  victoryOverlay.classList.remove("hidden");
   sound.playStart();
 }
 
@@ -155,6 +172,7 @@ function returnToMenu() {
   sound.playClick();
   state.screen = "menu";
   hudEl.classList.add("hidden");
+  victoryOverlay.classList.add("hidden");
   menuOverlay.classList.remove("hidden");
   showMenuPanel("main");
 }
@@ -186,6 +204,14 @@ btnInstructionsBack.addEventListener("click", () => {
 });
 
 btnHudMenu.addEventListener("click", returnToMenu);
+btnVictoryMenu.addEventListener("click", returnToMenu);
+btnReplayLevel.addEventListener("click", startGame);
+btnNextLevel.addEventListener("click", () => {
+  if (state.selectedLevel < LEVELS.length) {
+    state.selectedLevel += 1;
+    startGame();
+  }
+});
 
 btnMute.addEventListener("click", () => {
   const nextMuted = !sound.muted;
@@ -337,6 +363,9 @@ function update(dt) {
         state.score += 1;
         state.exitFlash = 0.35;
         sound.playTone(784, 0.08, "sine");
+        if (state.score >= state.targetScore) {
+          triggerVictory();
+        }
       }
     }
 
