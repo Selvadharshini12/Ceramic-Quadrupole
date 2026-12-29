@@ -38,6 +38,9 @@ const state = {
   selectedLevel: 1,
   fieldMode: "A", // "A" (Pair +) | "B" (Pair -)
   score: 0,
+  targetScore: 10,
+  energy: 100,
+  stageTime: 0,
   exitFlash: 0,
   lastTime: 0,
   elapsed: 0,
@@ -73,6 +76,12 @@ const panelLevels = document.getElementById("panel-levels");
 const panelInstructions = document.getElementById("panel-instructions");
 const levelListEl = document.getElementById("level-list");
 const hudEl = document.getElementById("hud");
+const hudLevelEl = document.getElementById("hud-level");
+const hudProgressEl = document.getElementById("hud-progress");
+const hudFocusEl = document.getElementById("hud-focus");
+const hudFieldEl = document.getElementById("hud-field");
+const hudResourceEl = document.getElementById("hud-resource");
+const hudTimerEl = document.getElementById("hud-timer");
 const hudStatusEl = document.getElementById("hud-status");
 
 const btnPlay = document.getElementById("btn-play");
@@ -107,12 +116,38 @@ function renderLevelButtons() {
   }
 }
 
-function startGame() {
+function formatTime(seconds) {
+  const s = Math.floor(seconds);
+  const mins = String(Math.floor(s / 60)).padStart(2, "0");
+  const secs = String(s % 60).padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
+function updateHud() {
   const lvl = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
+  const stableCount = state.ions.filter((ion) => ion.stability >= 0.55).length;
+  const complete = state.score >= state.targetScore;
+
+  hudLevelEl.textContent = `Level ${lvl.id}: ${lvl.name} (${lvl.temp})`;
+  hudProgressEl.textContent = `Progress: ${state.score}/${state.targetScore}`;
+  hudFocusEl.textContent = `Focus: ${stableCount}/${state.ions.length} Stable`;
+  hudFieldEl.textContent = state.fieldMode === "A" ? "Field: Mode A (+)" : "Field: Mode B (-)";
+  hudResourceEl.textContent = `Energy: ${Math.round(state.energy)}%`;
+  hudTimerEl.textContent = `Time: ${formatTime(state.stageTime)}`;
+  hudStatusEl.textContent = complete ? "Status: Stage Ready" : "Status: Active";
+  hudStatusEl.classList.toggle("status-complete", complete);
+  hudStatusEl.classList.toggle("status-active", !complete);
+}
+
+function startGame() {
   state.screen = "playing";
+  state.score = 0;
+  state.targetScore = 8 + state.selectedLevel * 2;
+  state.energy = 100;
+  state.stageTime = 0;
   menuOverlay.classList.add("hidden");
   hudEl.classList.remove("hidden");
-  hudStatusEl.textContent = `Level ${lvl.id}: ${lvl.name} (${lvl.temp})`;
+  updateHud();
   sound.playStart();
 }
 
@@ -178,7 +213,9 @@ canvas.addEventListener("mousemove", (e) => {
 function toggleFieldMode() {
   if (state.screen !== "playing") return;
   state.fieldMode = state.fieldMode === "A" ? "B" : "A";
+  state.energy = Math.max(0, state.energy - 4);
   sound.playClick();
+  updateHud();
 }
 
 canvas.addEventListener("click", () => {
@@ -212,6 +249,10 @@ function getWindingTubePoint(t) {
 
 function update(dt) {
   state.elapsed += dt;
+  if (state.screen === "playing") {
+    state.stageTime += dt;
+    state.energy = Math.min(100, state.energy + 6 * dt);
+  }
 
   // Keyboard movement (WASD + Arrow Keys)
   if (state.screen === "playing") {
@@ -295,8 +336,6 @@ function update(dt) {
       if (ion.stability >= 0.55 && Math.abs(ion.offset) <= 8) {
         state.score += 1;
         state.exitFlash = 0.35;
-        const lvlObj = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
-        hudStatusEl.textContent = `Level ${lvlObj.id}: ${lvlObj.name} (${lvlObj.temp})  |  Aligned: ${state.score}`;
         sound.playTone(784, 0.08, "sine");
       }
     }
@@ -360,6 +399,10 @@ function update(dt) {
         }
       }
     }
+  }
+
+  if (state.screen === "playing") {
+    updateHud();
   }
 }
 

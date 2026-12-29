@@ -55,16 +55,41 @@ body {
 
 #hud {
   position: absolute;
-  top: 14px;
-  left: 16px;
-  right: 16px;
+  top: 10px;
+  left: 12px;
+  right: 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   pointer-events: none;
-  font-size: 14px;
-  letter-spacing: 0.04em;
+  font-size: 12px;
+  letter-spacing: 0.03em;
   color: var(--clay-text);
+}
+
+.hud-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hud-pill {
+  background: rgba(26, 16, 11, 0.85);
+  border: 1px solid var(--kiln-border);
+  border-radius: 6px;
+  padding: 4px 9px;
+  white-space: nowrap;
+}
+
+.hud-pill.status-active {
+  border-color: var(--kiln-ember);
+  color: var(--kiln-ember-glow);
+}
+
+.hud-pill.status-complete {
+  border-color: #4ade80;
+  color: #4ade80;
 }
 
 .hud-btn {
