@@ -17,7 +17,20 @@ const state = {
   lastTime: 0,
   elapsed: 0,
   running: true,
+  player: { x: 480, y: 270, targetX: 480, targetY: 270 },
+  ions: [],
 };
+
+// Initialize drifting ions
+for (let i = 0; i < 18; i++) {
+  state.ions.push({
+    t: i / 18,
+    speed: 0.06 + (i % 4) * 0.015,
+    offset: ((i % 3) - 1) * 10,
+    radius: 3.5 + (i % 3),
+    positive: i % 2 === 0,
+  });
+}
 
 // DOM Elements
 const menuOverlay = document.getElementById("menu-overlay");
@@ -116,48 +129,209 @@ volumeSlider.addEventListener("input", (e) => {
   sound.setVolume(Number(e.target.value) / 100);
 });
 
+canvas.addEventListener("mousemove", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  state.player.targetX = (e.clientX - rect.left) * scaleX;
+  state.player.targetY = (e.clientY - rect.top) * scaleY;
+});
+
+function getWindingTubePoint(t) {
+  const startX = 110;
+  const endX = 850;
+  const x = startX + (endX - startX) * t;
+  const y = 270 + Math.sin(t * Math.PI * 3) * 58;
+  return { x, y };
+}
+
 function update(dt) {
   state.elapsed += dt;
+
+  // Smoothly move player indicator toward pointer
+  const lerp = Math.min(1, dt * 10);
+  state.player.x += (state.player.targetX - state.player.x) * lerp;
+  state.player.y += (state.player.targetY - state.player.y) * lerp;
+
+  // Advance drifting ions along the winding tube
+  for (const ion of state.ions) {
+    ion.t = (ion.t + ion.speed * dt) % 1;
+  }
+}
+
+function drawKilnChamber(width, height) {
+  const pad = 42;
+  const cx = width / 2;
+  const cy = height / 2;
+
+  // Outer refractory wall
+  ctx.save();
+  ctx.strokeStyle = "#6e3f28";
+  ctx.lineWidth = 4;
+  ctx.fillStyle = "rgba(35, 22, 16, 0.72)";
+  ctx.beginPath();
+  ctx.roundRect(pad, pad, width - pad * 2, height - pad * 2, 24);
+  ctx.fill();
+  ctx.stroke();
+
+  // Warm kiln ember glow
+  const glow = ctx.createRadialGradient(cx, cy, 30, cx, cy, 340);
+  glow.addColorStop(0, "rgba(224, 109, 43, 0.18)");
+  glow.addColorStop(0.6, "rgba(184, 77, 20, 0.08)");
+  glow.addColorStop(1, "rgba(20, 13, 10, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(pad, pad, width - pad * 2, height - pad * 2);
+
+  // Subtle kiln grid
+  ctx.strokeStyle = "rgba(255, 158, 68, 0.05)";
+  ctx.lineWidth = 1;
+  const gridSize = 40;
+  for (let x = pad; x <= width - pad; x += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(x, pad);
+    ctx.lineTo(x, height - pad);
+    ctx.stroke();
+  }
+  for (let y = pad; y <= height - pad; y += gridSize) {
+    ctx.beginPath();
+    ctx.moveTo(pad, y);
+    ctx.lineTo(width - pad, y);
+    ctx.stroke();
+  }
+
+  // Chamber label
+  ctx.fillStyle = "#b89b84";
+  ctx.font = "600 12px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("KILN CHAMBER", pad + 16, pad + 24);
+  ctx.restore();
+}
+
+function drawWindingTube() {
+  ctx.save();
+  // Outer ceramic tube casing
+  ctx.strokeStyle = "rgba(140, 90, 60, 0.55)";
+  ctx.lineWidth = 28;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (let i = 0; i <= 80; i++) {
+    const pt = getWindingTubePoint(i / 80);
+    if (i === 0) ctx.moveTo(pt.x, pt.y);
+    else ctx.lineTo(pt.x, pt.y);
+  }
+  ctx.stroke();
+
+  // Inner glowing plasma/heat channel
+  ctx.strokeStyle = "rgba(255, 158, 68, 0.25)";
+  ctx.lineWidth = 12;
+  ctx.stroke();
+
+  // Label
+  ctx.fillStyle = "#b89b84";
+  ctx.font = "600 11px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("WINDING TUBE", 112, 200);
+  ctx.restore();
+}
+
+function drawQuadrupoleAssembly(cx, cy) {
+  ctx.save();
+  const pulse = 0.5 + 0.5 * Math.sin(state.elapsed * 3);
+  const offset = 64;
+
+  // RF field lines between poles
+  ctx.strokeStyle = `rgba(255, 158, 68, ${0.15 + 0.15 * pulse})`;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath();
+  ctx.moveTo(cx - offset, cy - offset);
+  ctx.lineTo(cx + offset, cy + offset);
+  ctx.moveTo(cx + offset, cy - offset);
+  ctx.lineTo(cx - offset, cy + offset);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Four quadrupole rods
+  const poles = [
+    { x: cx - offset, y: cy - offset, sign: "+", color: "#e06d2b" },
+    { x: cx + offset, y: cy + offset, sign: "+", color: "#e06d2b" },
+    { x: cx + offset, y: cy - offset, sign: "-", color: "#58a6ff" },
+    { x: cx - offset, y: cy + offset, sign: "-", color: "#58a6ff" },
+  ];
+
+  for (const pole of poles) {
+    ctx.fillStyle = "#2a1a12";
+    ctx.strokeStyle = pole.color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(pole.x, pole.y, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f3e3d3";
+    ctx.font = "700 15px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(pole.sign, pole.x, pole.y + 1);
+  }
+
+  ctx.fillStyle = "#ff9e44";
+  ctx.font = "600 11px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("QUADRUPOLE ASSEMBLY", cx, cy - offset - 28);
+  ctx.restore();
+}
+
+function drawDriftingIons() {
+  ctx.save();
+  for (const ion of state.ions) {
+    const pt = getWindingTubePoint(ion.t);
+    const y = pt.y + ion.offset;
+
+    ctx.fillStyle = ion.positive ? "#ff9e44" : "#79c0ff";
+    ctx.shadowColor = ion.positive ? "#e06d2b" : "#58a6ff";
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(pt.x, y, ion.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawPlayerIndicator() {
+  const { x, y } = state.player;
+  const pulse = 0.5 + 0.5 * Math.sin(state.elapsed * 4);
+
+  ctx.save();
+  ctx.strokeStyle = "#f3e3d3";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, 14 + pulse * 2, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = "#ff9e44";
+  ctx.beginPath();
+  ctx.arc(x, y, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#f3e3d3";
+  ctx.font = "600 11px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("PLAYER", x, y - 22);
+  ctx.restore();
 }
 
 function render() {
   const { width, height } = canvas;
   ctx.clearRect(0, 0, width, height);
 
-  // Subtle kiln grid
-  ctx.strokeStyle = "rgba(255, 158, 68, 0.05)";
-  ctx.lineWidth = 1;
-  const gridSize = 40;
-  for (let x = 0; x <= width; x += gridSize) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
-    ctx.stroke();
-  }
-  for (let y = 0; y <= height; y += gridSize) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
-    ctx.stroke();
-  }
-
-  // Pulsing kiln ember core
-  const pulse = 0.5 + 0.5 * Math.sin(state.elapsed * 2.5);
-  ctx.fillStyle = `rgba(224, 109, 43, ${0.35 + 0.45 * pulse})`;
-  ctx.beginPath();
-  ctx.arc(width / 2, height / 2 - 20, 14 + pulse * 4, 0, Math.PI * 2);
-  ctx.fill();
+  drawKilnChamber(width, height);
+  drawWindingTube();
+  drawQuadrupoleAssembly(width / 2, height / 2);
+  drawDriftingIons();
 
   if (state.screen === "playing") {
-    const lvl = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
-    ctx.fillStyle = "#f3e3d3";
-    ctx.font = "600 24px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(`Stage ${lvl.id}: ${lvl.name}`, width / 2, height / 2 + 32);
-
-    ctx.fillStyle = "#b89b84";
-    ctx.font = "14px system-ui, sans-serif";
-    ctx.fillText(`Kiln Temperature: ${lvl.temp}`, width / 2, height / 2 + 58);
+    drawPlayerIndicator();
   }
 }
 
