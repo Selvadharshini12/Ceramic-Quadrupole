@@ -9,8 +9,54 @@
 <body>
   <div id="game-container">
     <canvas id="game-canvas" width="960" height="540"></canvas>
-    <div id="hud">
-      <span id="hud-status">Phase 1: Baseline Ready</span>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hidden">
+      <span id="hud-status">Level 1: Wet Clay</span>
+      <button id="btn-hud-menu" class="hud-btn" type="button">Menu</button>
+    </div>
+
+    <!-- Main Menu Overlay -->
+    <div id="menu-overlay" class="overlay">
+      <div class="kiln-card">
+        <div class="title-block">
+          <p class="subtitle">POTTERY KILN EDITION</p>
+          <h1 class="game-title">Ceramic Quadrupole</h1>
+        </div>
+
+        <nav id="main-menu-nav" class="menu-nav">
+          <button id="btn-play" class="kiln-btn primary" type="button">Play Game</button>
+          <button id="btn-levels" class="kiln-btn" type="button">Level Selection</button>
+          <button id="btn-instructions" class="kiln-btn" type="button">Instructions</button>
+
+          <div class="sound-panel">
+            <button id="btn-mute" class="kiln-btn small" type="button">Sound: ON</button>
+            <label class="volume-control" for="volume-slider">
+              <span>Vol</span>
+              <input id="volume-slider" type="range" min="0" max="100" value="60" />
+            </label>
+          </div>
+        </nav>
+
+        <!-- Level Selection Panel -->
+        <section id="panel-levels" class="sub-panel hidden">
+          <h2>Select Kiln Stage</h2>
+          <div id="level-list" class="level-grid"></div>
+          <button id="btn-levels-back" class="kiln-btn" type="button">Back to Menu</button>
+        </section>
+
+        <!-- Instructions Panel -->
+        <section id="panel-instructions" class="sub-panel hidden">
+          <h2>Instructions</h2>
+          <ul class="instructions-list">
+            <li>Shape and fire ceramic cores inside the quadrupole kiln.</li>
+            <li>Select a stage in <strong>Level Selection</strong> or press <strong>Play Game</strong> to begin.</li>
+            <li>Use <strong>Sound Controls</strong> to adjust volume or mute audio at any time.</li>
+            <li>Press <strong>Menu</strong> in the HUD to return here during play.</li>
+          </ul>
+          <button id="btn-instructions-back" class="kiln-btn" type="button">Back to Menu</button>
+        </section>
+      </div>
     </div>
   </div>
   <script type="module" src="src/main.js"></script>
