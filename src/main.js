@@ -36,6 +36,7 @@ function clampToChamber(x, y) {
 const state = {
   screen: "menu", // "menu" | "playing"
   selectedLevel: 1,
+  fieldMode: "A", // "A" (Pair +) | "B" (Pair -)
   lastTime: 0,
   elapsed: 0,
   running: true,
@@ -164,10 +165,26 @@ canvas.addEventListener("mousemove", (e) => {
   state.player.targetY = clamped.y;
 });
 
+function toggleFieldMode() {
+  if (state.screen !== "playing") return;
+  state.fieldMode = state.fieldMode === "A" ? "B" : "A";
+  sound.playClick();
+}
+
+canvas.addEventListener("click", () => {
+  toggleFieldMode();
+});
+
 window.addEventListener("keydown", (e) => {
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code)) {
     state.keys.add(e.code);
     if (state.screen === "playing") e.preventDefault();
+  }
+  if (e.code === "Space" && !e.repeat) {
+    if (state.screen === "playing") {
+      e.preventDefault();
+      toggleFieldMode();
+    }
   }
 });
 
@@ -215,18 +232,27 @@ function update(dt) {
   state.player.x = next.x;
   state.player.y = next.y;
 
-  // Advance drifting ions along the winding tube & apply quadrupole field physics
+  // Advance drifting ions along the winding tube & apply alternate-driven quadrupole physics
   const lvl = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
   const activeNodes = lvl.nodes;
   for (const ion of state.ions) {
     ion.t = (ion.t + ion.speed * dt) % 1;
     // Quadrupole focusing/deflection near the center of the chamber (t ~ 0.5)
     const distFromCenter = Math.abs(ion.t - 0.5);
-    if (distFromCenter < 0.22) {
-      const fieldStrength = (1 - distFromCenter / 0.22) * (activeNodes / 4);
-      const polarityForce = ion.positive ? -1 : 1;
-      ion.offset += polarityForce * fieldStrength * 18 * dt;
-      ion.offset = Math.max(-16, Math.min(16, ion.offset));
+    if (distFromCenter < 0.24) {
+      const fieldStrength = (1 - distFromCenter / 0.24) * (0.6 + activeNodes * 0.1);
+      const matchesMode =
+        (state.fieldMode === "A" && ion.positive) ||
+        (state.fieldMode === "B" && !ion.positive);
+      if (matchesMode) {
+        // Focus matching ions toward the tube center
+        ion.offset += (0 - ion.offset) * 3.5 * fieldStrength * dt;
+      } else {
+        // Deflect non-matching ions outward
+        const dir = ion.offset >= 0 ? 1 : -1;
+        ion.offset += dir * 24 * fieldStrength * dt;
+      }
+      ion.offset = Math.max(-18, Math.min(18, ion.offset));
     }
   }
 }
@@ -375,26 +401,30 @@ function drawQuadrupoleAssembly(cx, cy) {
   ctx.fill();
   ctx.stroke();
 
-  // RF field lines between poles
-  ctx.strokeStyle = `rgba(255, 158, 68, ${0.15 + 0.15 * pulse})`;
-  ctx.lineWidth = 1.5;
+  // RF field lines between active poles
+  ctx.lineWidth = 2;
   ctx.setLineDash([5, 5]);
-  ctx.beginPath();
-  ctx.moveTo(cx - offset, cy - offset);
-  ctx.lineTo(cx + offset, cy + offset);
-  if (activeNodes > 2) {
+  if (state.fieldMode === "A") {
+    ctx.strokeStyle = `rgba(224, 109, 43, ${0.35 + 0.3 * pulse})`;
+    ctx.beginPath();
+    ctx.moveTo(cx - offset, cy - offset);
+    ctx.lineTo(cx + offset, cy + offset);
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = `rgba(88, 166, 255, ${0.35 + 0.3 * pulse})`;
+    ctx.beginPath();
     ctx.moveTo(cx + offset, cy - offset);
     ctx.lineTo(cx - offset, cy + offset);
+    ctx.stroke();
   }
-  ctx.stroke();
   ctx.setLineDash([]);
 
-  // Four quadrupole rods (2 active nodes in Level 1, 4 in higher levels)
+  // Four quadrupole rods with alternate-driven active/inactive states
   const poles = [
-    { x: cx - offset, y: cy - offset, sign: "+", color: "#e06d2b", active: true },
-    { x: cx + offset, y: cy + offset, sign: "+", color: "#e06d2b", active: true },
-    { x: cx + offset, y: cy - offset, sign: "-", color: "#58a6ff", active: activeNodes > 2 },
-    { x: cx - offset, y: cy + offset, sign: "-", color: "#58a6ff", active: activeNodes > 2 },
+    { x: cx - offset, y: cy - offset, sign: "+", color: "#e06d2b", active: state.fieldMode === "A" },
+    { x: cx + offset, y: cy + offset, sign: "+", color: "#e06d2b", active: state.fieldMode === "A" },
+    { x: cx + offset, y: cy - offset, sign: "-", color: "#58a6ff", active: state.fieldMode === "B" },
+    { x: cx - offset, y: cy + offset, sign: "-", color: "#58a6ff", active: state.fieldMode === "B" },
   ];
 
   for (const pole of poles) {
@@ -486,7 +516,11 @@ function render() {
     ctx.fillStyle = "rgba(184, 155, 132, 0.85)";
     ctx.font = "500 12px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Controls: Mouse or WASD / Arrow Keys  |  Stay inside the Kiln Chamber", width / 2, height - 10);
+    ctx.fillText(
+      `Controls: Mouse or WASD / Arrows  |  Space / Click: Switch Field [Mode ${state.fieldMode}]`,
+      width / 2,
+      height - 10
+    );
     ctx.restore();
   }
 }
