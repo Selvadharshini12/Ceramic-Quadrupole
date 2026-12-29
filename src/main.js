@@ -4,11 +4,11 @@ const canvas = document.getElementById("game-canvas");
 const ctx = canvas.getContext("2d");
 
 const LEVELS = [
-  { id: 1, name: "Wet Clay", temp: "600°C" },
-  { id: 2, name: "Bisque Fire", temp: "950°C" },
-  { id: 3, name: "Glaze Dip", temp: "1100°C" },
-  { id: 4, name: "Kiln Peak", temp: "1280°C" },
-  { id: 5, name: "Quadrupole Core", temp: "1400°C" },
+  { id: 1, name: "Wet Clay", temp: "600°C", nodes: 2 },
+  { id: 2, name: "Bisque Fire", temp: "950°C", nodes: 4 },
+  { id: 3, name: "Glaze Dip", temp: "1100°C", nodes: 4 },
+  { id: 4, name: "Kiln Peak", temp: "1280°C", nodes: 4 },
+  { id: 5, name: "Quadrupole Core", temp: "1400°C", nodes: 4 },
 ];
 
 const CHAMBER = {
@@ -215,9 +215,19 @@ function update(dt) {
   state.player.x = next.x;
   state.player.y = next.y;
 
-  // Advance drifting ions along the winding tube
+  // Advance drifting ions along the winding tube & apply quadrupole field physics
+  const lvl = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
+  const activeNodes = lvl.nodes;
   for (const ion of state.ions) {
     ion.t = (ion.t + ion.speed * dt) % 1;
+    // Quadrupole focusing/deflection near the center of the chamber (t ~ 0.5)
+    const distFromCenter = Math.abs(ion.t - 0.5);
+    if (distFromCenter < 0.22) {
+      const fieldStrength = (1 - distFromCenter / 0.22) * (activeNodes / 4);
+      const polarityForce = ion.positive ? -1 : 1;
+      ion.offset += polarityForce * fieldStrength * 18 * dt;
+      ion.offset = Math.max(-16, Math.min(16, ion.offset));
+    }
   }
 }
 
@@ -351,8 +361,19 @@ function drawWindingTube() {
 
 function drawQuadrupoleAssembly(cx, cy) {
   ctx.save();
+  const lvl = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
+  const activeNodes = lvl.nodes;
   const pulse = 0.5 + 0.5 * Math.sin(state.elapsed * 3);
   const offset = 64;
+
+  // Ceramic chamber housing ring around the quadrupole assembly
+  ctx.strokeStyle = "#8c5a3c";
+  ctx.lineWidth = 6;
+  ctx.fillStyle = "rgba(42, 26, 18, 0.45)";
+  ctx.beginPath();
+  ctx.arc(cx, cy, offset + 32, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 
   // RF field lines between poles
   ctx.strokeStyle = `rgba(255, 158, 68, ${0.15 + 0.15 * pulse})`;
@@ -361,29 +382,41 @@ function drawQuadrupoleAssembly(cx, cy) {
   ctx.beginPath();
   ctx.moveTo(cx - offset, cy - offset);
   ctx.lineTo(cx + offset, cy + offset);
-  ctx.moveTo(cx + offset, cy - offset);
-  ctx.lineTo(cx - offset, cy + offset);
+  if (activeNodes > 2) {
+    ctx.moveTo(cx + offset, cy - offset);
+    ctx.lineTo(cx - offset, cy + offset);
+  }
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Four quadrupole rods
+  // Four quadrupole rods (2 active nodes in Level 1, 4 in higher levels)
   const poles = [
-    { x: cx - offset, y: cy - offset, sign: "+", color: "#e06d2b" },
-    { x: cx + offset, y: cy + offset, sign: "+", color: "#e06d2b" },
-    { x: cx + offset, y: cy - offset, sign: "-", color: "#58a6ff" },
-    { x: cx - offset, y: cy + offset, sign: "-", color: "#58a6ff" },
+    { x: cx - offset, y: cy - offset, sign: "+", color: "#e06d2b", active: true },
+    { x: cx + offset, y: cy + offset, sign: "+", color: "#e06d2b", active: true },
+    { x: cx + offset, y: cy - offset, sign: "-", color: "#58a6ff", active: activeNodes > 2 },
+    { x: cx - offset, y: cy + offset, sign: "-", color: "#58a6ff", active: activeNodes > 2 },
   ];
 
   for (const pole of poles) {
+    const energy = pole.active ? 0.65 + 0.35 * pulse : 0.15;
+
+    // Energy indicator ring
+    ctx.strokeStyle = pole.active ? pole.color : "rgba(184, 155, 132, 0.3)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(pole.x, pole.y, 21, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * energy);
+    ctx.stroke();
+
+    // Ceramic pole body
     ctx.fillStyle = "#2a1a12";
-    ctx.strokeStyle = pole.color;
+    ctx.strokeStyle = pole.active ? pole.color : "#6e3f28";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(pole.x, pole.y, 16, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#f3e3d3";
+    ctx.fillStyle = pole.active ? "#f3e3d3" : "#8b7362";
     ctx.font = "700 15px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -393,7 +426,7 @@ function drawQuadrupoleAssembly(cx, cy) {
   ctx.fillStyle = "#ff9e44";
   ctx.font = "600 11px system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("QUADRUPOLE ASSEMBLY", cx, cy - offset - 28);
+  ctx.fillText(`QUADRUPOLE ASSEMBLY (${activeNodes}-NODE)`, cx, cy - offset - 42);
   ctx.restore();
 }
 
