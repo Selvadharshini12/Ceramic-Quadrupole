@@ -92,6 +92,11 @@ body {
   color: #4ade80;
 }
 
+.hud-pill.status-warning {
+  border-color: #ff5c5c;
+  color: #ff6b6b;
+}
+
 .hud-btn {
   pointer-events: auto;
   background: rgba(35, 22, 16, 0.85);

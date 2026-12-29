@@ -41,6 +41,7 @@ const state = {
   score: 0,
   targetScore: 10,
   energy: 100,
+  glaze: 100,
   stageTime: 0,
   exitFlash: 0,
   lastTime: 0,
@@ -88,6 +89,7 @@ const hudProgressEl = document.getElementById("hud-progress");
 const hudFocusEl = document.getElementById("hud-focus");
 const hudFieldEl = document.getElementById("hud-field");
 const hudResourceEl = document.getElementById("hud-resource");
+const hudGlazeEl = document.getElementById("hud-glaze");
 const hudTimerEl = document.getElementById("hud-timer");
 const hudStatusEl = document.getElementById("hud-status");
 const victoryOverlay = document.getElementById("victory-overlay");
@@ -152,6 +154,9 @@ function updateHud() {
   hudFocusEl.textContent = `Focus: ${stableCount}/${state.ions.length} Stable`;
   hudFieldEl.textContent = state.fieldMode === "A" ? "Field: Mode A (+)" : "Field: Mode B (-)";
   hudResourceEl.textContent = `Energy: ${Math.round(state.energy)}%`;
+  hudGlazeEl.textContent = `Glaze: ${Math.round(state.glaze)}%`;
+  hudResourceEl.classList.toggle("status-warning", state.energy < 30);
+  hudGlazeEl.classList.toggle("status-warning", state.glaze < 30);
   hudTimerEl.textContent = `Time: ${formatTime(state.stageTime)}`;
   hudStatusEl.textContent = complete ? "Status: Stage Ready" : "Status: Active";
   hudStatusEl.classList.toggle("status-complete", complete);
@@ -163,6 +168,7 @@ function startGame() {
   state.score = 0;
   state.targetScore = 8 + state.selectedLevel * 2;
   state.energy = 100;
+  state.glaze = 100;
   state.stageTime = 0;
   state.trailHistory = [];
   state.shadow = { x: state.player.x, y: state.player.y, active: false, hitTimer: 0 };
@@ -256,8 +262,10 @@ canvas.addEventListener("mousemove", (e) => {
 
 function toggleFieldMode() {
   if (state.screen !== "playing") return;
+  const cost = state.selectedLevel >= 2 ? 5 : 3;
+  if (state.energy < cost) return;
   state.fieldMode = state.fieldMode === "A" ? "B" : "A";
-  state.energy = Math.max(0, state.energy - 4);
+  state.energy = Math.max(0, state.energy - cost);
   sound.playClick();
   updateHud();
 }
@@ -298,7 +306,9 @@ function update(dt) {
   state.elapsed += dt;
   if (state.screen === "playing") {
     state.stageTime += dt;
-    state.energy = Math.min(100, state.energy + 6 * dt);
+    const energyRegen = state.selectedLevel >= 2 ? 5.5 : 7.0;
+    state.energy = Math.min(100, state.energy + energyRegen * dt);
+    state.glaze = Math.min(100, state.glaze + 1.2 * dt);
   }
 
   // Keyboard movement (WASD + Arrow Keys)
@@ -431,6 +441,7 @@ function update(dt) {
     if (state.screen === "playing" && ion.t < prevT) {
       if (ion.stability >= 0.55 && Math.abs(ion.offset) <= 8) {
         state.score += 1;
+        state.glaze = Math.max(0, state.glaze - (state.selectedLevel >= 2 ? 2.5 : 1.5));
         state.exitFlash = 0.35;
         sound.playTone(784, 0.08, "sine");
         if (state.score >= state.targetScore) {
@@ -931,6 +942,17 @@ function render() {
   if (state.screen === "playing") {
     drawShadowHazard();
     drawPlayerIndicator();
+
+    // Low resource warning banner
+    if (state.energy < 25 || state.glaze < 25) {
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 92, 92, 0.92)";
+      ctx.font = "700 13px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      const msg = state.energy < 25 ? "WARNING: LOW KILN ENERGY!" : "WARNING: LOW CERAMIC GLAZE!";
+      ctx.fillText(msg, width / 2, 74);
+      ctx.restore();
+    }
 
     // Control instructions bar
     ctx.save();
