@@ -51,8 +51,9 @@ for (let i = 0; i < 18; i++) {
     t: i / 18,
     speed: 0.06 + (i % 4) * 0.015,
     offset: ((i % 3) - 1) * 10,
-    radius: 3.5 + (i % 3),
+    radius: 4 + (i % 3),
     positive: i % 2 === 0,
+    hitTimer: 0,
   });
 }
 
@@ -253,6 +254,21 @@ function update(dt) {
         ion.offset += dir * 24 * fieldStrength * dt;
       }
       ion.offset = Math.max(-18, Math.min(18, ion.offset));
+    }
+
+    if (ion.hitTimer > 0) ion.hitTimer = Math.max(0, ion.hitTimer - dt);
+
+    // Collision detection with player indicator
+    if (state.screen === "playing" && ion.hitTimer === 0) {
+      const pt = getWindingTubePoint(ion.t);
+      const ix = pt.x;
+      const iy = pt.y + ion.offset;
+      const dist = Math.hypot(ix - state.player.x, iy - state.player.y);
+      if (dist < 16 + ion.radius) {
+        ion.hitTimer = 0.45;
+        ion.offset = Math.max(-18, Math.min(18, ion.offset + (iy >= state.player.y ? 10 : -10)));
+        sound.playTone(ion.positive ? 660 : 440, 0.07, "sine");
+      }
     }
   }
 }
@@ -464,13 +480,28 @@ function drawDriftingIons() {
   ctx.save();
   for (const ion of state.ions) {
     const pt = getWindingTubePoint(ion.t);
+    const nextPt = getWindingTubePoint((ion.t + 0.01) % 1);
+    const x = pt.x;
     const y = pt.y + ion.offset;
+    const angle = Math.atan2(nextPt.y - pt.y, nextPt.x - pt.x);
 
-    ctx.fillStyle = ion.positive ? "#ff9e44" : "#79c0ff";
-    ctx.shadowColor = ion.positive ? "#e06d2b" : "#58a6ff";
-    ctx.shadowBlur = 8;
+    const baseColor = ion.positive ? "#ff9e44" : "#79c0ff";
+    const glowColor = ion.positive ? "#e06d2b" : "#58a6ff";
+
+    // Directional trail
+    ctx.strokeStyle = ion.hitTimer > 0 ? "#ffffff" : baseColor;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(pt.x, y, ion.radius, 0, Math.PI * 2);
+    ctx.moveTo(x - Math.cos(angle) * 12, y - Math.sin(angle) * 12);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+
+    // Outer glow + core
+    ctx.fillStyle = ion.hitTimer > 0 ? "#ffffff" : baseColor;
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = ion.hitTimer > 0 ? 16 : 10;
+    ctx.beginPath();
+    ctx.arc(x, y, ion.radius, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
