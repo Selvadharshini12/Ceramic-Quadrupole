@@ -55,6 +55,10 @@ const state = {
     { x: 300, y: 155, r: 16, hitTimer: 0 },
     { x: 660, y: 385, r: 16, hitTimer: 0 },
   ],
+  thermalCracks: [
+    { x1: 210, y1: 125, x2: 285, y2: 215, phase: 0, hitTimer: 0 },
+    { x1: 675, y1: 315, x2: 755, y2: 410, phase: 2.0, hitTimer: 0 },
+  ],
 };
 
 // Initialize drifting ions
@@ -354,6 +358,24 @@ function update(dt) {
     }
   } else {
     state.shadow.active = false;
+  }
+
+  // Level 2+: Animated thermal crack hazards
+  if (state.screen === "playing" && state.selectedLevel >= 2) {
+    for (const crack of state.thermalCracks) {
+      if (crack.hitTimer > 0) crack.hitTimer = Math.max(0, crack.hitTimer - dt);
+      const cycle = (state.stageTime + crack.phase) % 4.0;
+      const isActive = cycle >= 2.2;
+      if (isActive && crack.hitTimer === 0) {
+        const mx = (crack.x1 + crack.x2) / 2;
+        const my = (crack.y1 + crack.y2) / 2;
+        if (Math.hypot(state.player.x - mx, state.player.y - my) < 38) {
+          crack.hitTimer = 0.7;
+          state.energy = Math.max(0, state.energy - 14);
+          sound.playTone(120, 0.1, "sawtooth");
+        }
+      }
+    }
   }
 
   if (state.exitFlash > 0) {
@@ -814,6 +836,43 @@ function drawObstacles() {
   ctx.restore();
 }
 
+function drawThermalCracks() {
+  if (state.selectedLevel < 2) return;
+  ctx.save();
+  for (const crack of state.thermalCracks) {
+    const cycle = (state.stageTime + crack.phase) % 4.0;
+    const isWarning = cycle >= 1.2 && cycle < 2.2;
+    const isActive = cycle >= 2.2;
+    const mx = (crack.x1 + crack.x2) / 2;
+    const my = (crack.y1 + crack.y2) / 2;
+
+    ctx.strokeStyle = isActive
+      ? "#ff4d4d"
+      : isWarning
+      ? "#ff9e44"
+      : "rgba(140, 90, 60, 0.4)";
+    ctx.lineWidth = isActive ? 4 : isWarning ? 2.5 : 1.5;
+    ctx.shadowColor = isActive ? "#ff4d4d" : "#e06d2b";
+    ctx.shadowBlur = isActive ? 14 : isWarning ? 6 : 0;
+
+    ctx.beginPath();
+    ctx.moveTo(crack.x1, crack.y1);
+    ctx.lineTo(mx - 10, my + 8);
+    ctx.lineTo(mx + 12, my - 6);
+    ctx.lineTo(crack.x2, crack.y2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    if (isWarning || isActive) {
+      ctx.fillStyle = isActive ? "#ff6b6b" : "#ff9e44";
+      ctx.font = "600 10px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(isActive ? "THERMAL CRACK!" : "CRACK WARNING", mx, my - 16);
+    }
+  }
+  ctx.restore();
+}
+
 function drawShadowHazard() {
   if (state.screen !== "playing" || state.selectedLevel < 2) return;
   ctx.save();
@@ -858,6 +917,7 @@ function render() {
   ctx.clearRect(0, 0, width, height);
 
   drawKilnChamber(width, height);
+  drawThermalCracks();
   drawWindingTube();
   drawObstacles();
   if (state.selectedLevel >= 2) {
