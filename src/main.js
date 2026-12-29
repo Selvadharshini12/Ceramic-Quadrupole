@@ -37,6 +37,8 @@ const state = {
   screen: "menu", // "menu" | "playing"
   selectedLevel: 1,
   fieldMode: "A", // "A" (Pair +) | "B" (Pair -)
+  score: 0,
+  exitFlash: 0,
   lastTime: 0,
   elapsed: 0,
   running: true,
@@ -236,6 +238,10 @@ function update(dt) {
   state.player.x = next.x;
   state.player.y = next.y;
 
+  if (state.exitFlash > 0) {
+    state.exitFlash = Math.max(0, state.exitFlash - dt);
+  }
+
   // Advance drifting ions along the winding tube & apply balanced quadrupole focusing
   const lvl = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
   const activeNodes = lvl.nodes;
@@ -265,8 +271,29 @@ function update(dt) {
       ion.speed += (ion.baseSpeed - ion.speed) * 1.5 * dt;
     }
 
-    ion.offset = Math.max(-20, Math.min(20, ion.offset + ion.velOffset * dt));
+    // Prevent ions from passing through tube walls (inner half-width = 12)
+    ion.offset += ion.velOffset * dt;
+    if (ion.offset > 12) {
+      ion.offset = 12;
+      ion.velOffset = -Math.abs(ion.velOffset) * 0.4;
+    } else if (ion.offset < -12) {
+      ion.offset = -12;
+      ion.velOffset = Math.abs(ion.velOffset) * 0.4;
+    }
+
+    const prevT = ion.t;
     ion.t = (ion.t + ion.speed * dt) % 1;
+
+    // Success feedback when a stable, aligned ion reaches the EXIT
+    if (state.screen === "playing" && ion.t < prevT) {
+      if (ion.stability >= 0.55 && Math.abs(ion.offset) <= 8) {
+        state.score += 1;
+        state.exitFlash = 0.35;
+        const lvlObj = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
+        hudStatusEl.textContent = `Level ${lvlObj.id}: ${lvlObj.name} (${lvlObj.temp})  |  Aligned: ${state.score}`;
+        sound.playTone(784, 0.08, "sine");
+      }
+    }
 
     if (ion.hitTimer > 0) ion.hitTimer = Math.max(0, ion.hitTimer - dt);
 
@@ -389,8 +416,8 @@ function drawKilnChamber(width, height) {
 function drawWindingTube() {
   ctx.save();
   // Outer ceramic tube casing
-  ctx.strokeStyle = "rgba(140, 90, 60, 0.55)";
-  ctx.lineWidth = 28;
+  ctx.strokeStyle = "rgba(140, 90, 60, 0.65)";
+  ctx.lineWidth = 30;
   ctx.lineCap = "round";
   ctx.beginPath();
   for (let i = 0; i <= 80; i++) {
@@ -401,15 +428,60 @@ function drawWindingTube() {
   ctx.stroke();
 
   // Inner glowing plasma/heat channel
-  ctx.strokeStyle = "rgba(255, 158, 68, 0.25)";
-  ctx.lineWidth = 12;
+  ctx.strokeStyle = "rgba(255, 158, 68, 0.22)";
+  ctx.lineWidth = 14;
   ctx.stroke();
 
-  // Label
+  // Path direction chevrons
+  ctx.strokeStyle = "rgba(243, 227, 211, 0.45)";
+  ctx.lineWidth = 2;
+  for (const t of [0.18, 0.38, 0.62, 0.82]) {
+    const pt = getWindingTubePoint(t);
+    const nextPt = getWindingTubePoint(t + 0.01);
+    const angle = Math.atan2(nextPt.y - pt.y, nextPt.x - pt.x);
+    ctx.save();
+    ctx.translate(pt.x, pt.y);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(-5, -5);
+    ctx.lineTo(3, 0);
+    ctx.lineTo(-5, 5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // ENTRY and EXIT ports
+  const entry = getWindingTubePoint(0);
+  const exit = getWindingTubePoint(1);
+
+  ctx.fillStyle = "#2a1a12";
+  ctx.strokeStyle = "#ff9e44";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(entry.x, entry.y, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = state.exitFlash > 0 ? "#4ade80" : "#58a6ff";
+  ctx.shadowColor = state.exitFlash > 0 ? "#4ade80" : "#58a6ff";
+  ctx.shadowBlur = state.exitFlash > 0 ? 18 : 6;
+  ctx.beginPath();
+  ctx.arc(exit.x, exit.y, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Labels
   ctx.fillStyle = "#b89b84";
   ctx.font = "600 11px system-ui, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText("WINDING TUBE", 112, 200);
+  ctx.fillText("WINDING TUBE", 112, 195);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#ff9e44";
+  ctx.fillText("ENTRY", entry.x, entry.y - 24);
+  ctx.fillStyle = state.exitFlash > 0 ? "#4ade80" : "#79c0ff";
+  ctx.fillText("EXIT", exit.x, exit.y - 24);
   ctx.restore();
 }
 
