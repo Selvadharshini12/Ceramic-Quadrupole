@@ -36,6 +36,7 @@ function clampToChamber(x, y) {
 const state = {
   screen: "menu", // "menu" | "playing"
   selectedLevel: 1,
+  unlockedLevel: 1,
   fieldMode: "A", // "A" (Pair +) | "B" (Pair -)
   score: 0,
   targetScore: 10,
@@ -46,6 +47,8 @@ const state = {
   elapsed: 0,
   running: true,
   player: { x: 480, y: 270, targetX: 480, targetY: 270, speed: 340 },
+  trailHistory: [],
+  shadow: { x: 480, y: 270, active: false, hitTimer: 0 },
   keys: new Set(),
   ions: [],
   obstacles: [
@@ -108,16 +111,22 @@ function showMenuPanel(panel) {
 function renderLevelButtons() {
   levelListEl.innerHTML = "";
   for (const lvl of LEVELS) {
+    const locked = lvl.id > state.unlockedLevel;
     const btn = document.createElement("button");
     btn.type = "button";
+    btn.disabled = locked;
     btn.className = `level-btn${lvl.id === state.selectedLevel ? " selected" : ""}`;
-    btn.innerHTML = `<span>${lvl.id}. ${lvl.name}</span><span class="temp-tag">${lvl.temp}</span>`;
-    btn.addEventListener("click", () => {
-      sound.playClick();
-      state.selectedLevel = lvl.id;
-      renderLevelButtons();
-      startGame();
-    });
+    btn.style.opacity = locked ? "0.45" : "1";
+    btn.style.cursor = locked ? "not-allowed" : "pointer";
+    btn.innerHTML = `<span>${lvl.id}. ${lvl.name}</span><span class="temp-tag">${locked ? "Locked" : lvl.temp}</span>`;
+    if (!locked) {
+      btn.addEventListener("click", () => {
+        sound.playClick();
+        state.selectedLevel = lvl.id;
+        renderLevelButtons();
+        startGame();
+      });
+    }
     levelListEl.appendChild(btn);
   }
 }
@@ -151,6 +160,8 @@ function startGame() {
   state.targetScore = 8 + state.selectedLevel * 2;
   state.energy = 100;
   state.stageTime = 0;
+  state.trailHistory = [];
+  state.shadow = { x: state.player.x, y: state.player.y, active: false, hitTimer: 0 };
   menuOverlay.classList.add("hidden");
   victoryOverlay.classList.add("hidden");
   hudEl.classList.remove("hidden");
@@ -160,6 +171,9 @@ function startGame() {
 
 function triggerVictory() {
   const lvl = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
+  if (state.selectedLevel >= state.unlockedLevel && state.selectedLevel < LEVELS.length) {
+    state.unlockedLevel = state.selectedLevel + 1;
+  }
   state.screen = "victory";
   victoryTitleEl.textContent = `Level ${lvl.id}: ${lvl.name} Cleared!`;
   victoryStatsEl.textContent = `Aligned ${state.score}/${state.targetScore} ions in ${formatTime(state.stageTime)}`;
@@ -269,7 +283,10 @@ function getWindingTubePoint(t) {
   const startX = 110;
   const endX = 850;
   const x = startX + (endX - startX) * t;
-  const y = 270 + Math.sin(t * Math.PI * 3) * 58;
+  const isAdvanced = state.selectedLevel >= 2;
+  const freq = isAdvanced ? 5 : 3;
+  const amp = isAdvanced ? 72 : 58;
+  const y = 270 + Math.sin(t * Math.PI * freq) * amp;
   return { x, y };
 }
 
@@ -309,6 +326,36 @@ function update(dt) {
   state.player.x = next.x;
   state.player.y = next.y;
 
+  // Level 2+: Trailing shadow hazard (retraces player path after 3 seconds)
+  if (state.screen === "playing" && state.selectedLevel >= 2) {
+    state.trailHistory.push({ x: state.player.x, y: state.player.y, t: state.stageTime });
+    const cutoff = state.stageTime - 3.5;
+    while (state.trailHistory.length > 0 && state.trailHistory[0].t < cutoff) {
+      state.trailHistory.shift();
+    }
+    if (state.shadow.hitTimer > 0) state.shadow.hitTimer = Math.max(0, state.shadow.hitTimer - dt);
+
+    if (state.stageTime >= 3.0 && state.trailHistory.length > 0) {
+      const targetTime = state.stageTime - 3.0;
+      const past = state.trailHistory.find((p) => p.t >= targetTime) || state.trailHistory[0];
+      state.shadow.x = past.x;
+      state.shadow.y = past.y;
+      state.shadow.active = true;
+
+      // Shadow-to-player collision detection
+      if (state.shadow.hitTimer === 0) {
+        const dist = Math.hypot(state.player.x - state.shadow.x, state.player.y - state.shadow.y);
+        if (dist < 28) {
+          state.shadow.hitTimer = 0.8;
+          state.energy = Math.max(0, state.energy - 18);
+          sound.playTone(140, 0.12, "sawtooth");
+        }
+      }
+    }
+  } else {
+    state.shadow.active = false;
+  }
+
   if (state.exitFlash > 0) {
     state.exitFlash = Math.max(0, state.exitFlash - dt);
   }
@@ -316,11 +363,12 @@ function update(dt) {
   // Advance drifting ions along the winding tube & apply balanced quadrupole focusing
   const lvl = LEVELS.find((l) => l.id === state.selectedLevel) || LEVELS[0];
   const activeNodes = lvl.nodes;
+  const nodeCenters = state.selectedLevel >= 2 ? [0.32, 0.68] : [0.5];
   for (const ion of state.ions) {
-    // Quadrupole focusing/deflection near the center of the chamber (t ~ 0.5)
-    const distFromCenter = Math.abs(ion.t - 0.5);
-    if (distFromCenter < 0.24) {
-      const fieldStrength = (1 - distFromCenter / 0.24) * (0.6 + activeNodes * 0.1);
+    // Quadrupole focusing/deflection near active node centers
+    const distFromCenter = Math.min(...nodeCenters.map((c) => Math.abs(ion.t - c)));
+    if (distFromCenter < 0.22) {
+      const fieldStrength = (1 - distFromCenter / 0.22) * (0.6 + activeNodes * 0.12);
       const matchesMode =
         (state.fieldMode === "A" && ion.positive) ||
         (state.fieldMode === "B" && !ion.positive);
@@ -766,6 +814,45 @@ function drawObstacles() {
   ctx.restore();
 }
 
+function drawShadowHazard() {
+  if (state.screen !== "playing" || state.selectedLevel < 2) return;
+  ctx.save();
+  if (!state.shadow.active) {
+    const remaining = Math.max(0, 3 - state.stageTime).toFixed(1);
+    ctx.fillStyle = "rgba(255, 92, 92, 0.85)";
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`SHADOW HAZARD IN ${remaining}s`, state.player.x, state.player.y + 30);
+    ctx.restore();
+    return;
+  }
+
+  const pulse = 0.5 + 0.5 * Math.sin(state.elapsed * 8);
+  const { x, y, hitTimer } = state.shadow;
+
+  // Warning ring
+  ctx.strokeStyle = hitTimer > 0 ? "#ffffff" : `rgba(255, 70, 70, ${0.45 + 0.45 * pulse})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, 18 + pulse * 4, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Dark shadow core
+  ctx.fillStyle = "rgba(30, 8, 12, 0.9)";
+  ctx.strokeStyle = "#ff4d4d";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(x, y, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#ff6b6b";
+  ctx.font = "600 10px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("SHADOW", x, y - 24);
+  ctx.restore();
+}
+
 function render() {
   const { width, height } = canvas;
   ctx.clearRect(0, 0, width, height);
@@ -773,10 +860,16 @@ function render() {
   drawKilnChamber(width, height);
   drawWindingTube();
   drawObstacles();
-  drawQuadrupoleAssembly(width / 2, height / 2);
+  if (state.selectedLevel >= 2) {
+    drawQuadrupoleAssembly(width * 0.35, height / 2);
+    drawQuadrupoleAssembly(width * 0.65, height / 2);
+  } else {
+    drawQuadrupoleAssembly(width / 2, height / 2);
+  }
   drawDriftingIons();
 
   if (state.screen === "playing") {
+    drawShadowHazard();
     drawPlayerIndicator();
 
     // Control instructions bar
