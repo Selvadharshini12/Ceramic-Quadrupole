@@ -160,50 +160,103 @@ function update(dt) {
 }
 
 function drawKilnChamber(width, height) {
-  const pad = 42;
+  const wall = 34;
+  const pad = 22;
+  const innerX = pad + wall;
+  const innerY = pad + wall;
+  const innerW = width - (pad + wall) * 2;
+  const innerH = height - (pad + wall) * 2;
   const cx = width / 2;
   const cy = height / 2;
+  const heatPulse = 0.65 + 0.35 * Math.sin(state.elapsed * 2.2);
 
-  // Outer refractory wall
   ctx.save();
+
+  // Outer insulated kiln shell
+  ctx.fillStyle = "#2b1810";
   ctx.strokeStyle = "#6e3f28";
-  ctx.lineWidth = 4;
-  ctx.fillStyle = "rgba(35, 22, 16, 0.72)";
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.roundRect(pad, pad, width - pad * 2, height - pad * 2, 24);
+  ctx.roundRect(pad, pad, width - pad * 2, height - pad * 2, 22);
   ctx.fill();
   ctx.stroke();
 
-  // Warm kiln ember glow
-  const glow = ctx.createRadialGradient(cx, cy, 30, cx, cy, 340);
-  glow.addColorStop(0, "rgba(224, 109, 43, 0.18)");
+  // Refractory firebrick wall texture (clipped to wall ring)
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(pad, pad, width - pad * 2, height - pad * 2, 22);
+  ctx.roundRect(innerX, innerY, innerW, innerH, 14);
+  ctx.clip("evenodd");
+
+  const brickW = 44;
+  const brickH = 18;
+  for (let row = 0, y = pad; y < height - pad; row++, y += brickH) {
+    const xOffset = (row % 2) * (brickW / 2);
+    for (let x = pad - xOffset; x < width - pad; x += brickW) {
+      ctx.fillStyle = (row + Math.floor(x / brickW)) % 2 === 0 ? "#3f2317" : "#351d13";
+      ctx.fillRect(x + 1, y + 1, brickW - 2, brickH - 2);
+    }
+  }
+  ctx.restore();
+
+  // Inner chamber background & warm ember glow
+  ctx.fillStyle = "rgba(22, 13, 9, 0.88)";
+  ctx.beginPath();
+  ctx.roundRect(innerX, innerY, innerW, innerH, 14);
+  ctx.fill();
+
+  const glow = ctx.createRadialGradient(cx, cy, 30, cx, cy, 360);
+  glow.addColorStop(0, `rgba(224, 109, 43, ${0.16 * heatPulse + 0.06})`);
   glow.addColorStop(0.6, "rgba(184, 77, 20, 0.08)");
   glow.addColorStop(1, "rgba(20, 13, 10, 0)");
   ctx.fillStyle = glow;
-  ctx.fillRect(pad, pad, width - pad * 2, height - pad * 2);
+  ctx.fillRect(innerX, innerY, innerW, innerH);
 
-  // Subtle kiln grid
-  ctx.strokeStyle = "rgba(255, 158, 68, 0.05)";
+  // Subtle ceramic grid
+  ctx.strokeStyle = "rgba(255, 158, 68, 0.045)";
   ctx.lineWidth = 1;
   const gridSize = 40;
-  for (let x = pad; x <= width - pad; x += gridSize) {
+  for (let x = innerX; x <= innerX + innerW; x += gridSize) {
     ctx.beginPath();
-    ctx.moveTo(x, pad);
-    ctx.lineTo(x, height - pad);
+    ctx.moveTo(x, innerY);
+    ctx.lineTo(x, innerY + innerH);
     ctx.stroke();
   }
-  for (let y = pad; y <= height - pad; y += gridSize) {
+  for (let y = innerY; y <= innerY + innerH; y += gridSize) {
     ctx.beginPath();
-    ctx.moveTo(pad, y);
-    ctx.lineTo(width - pad, y);
+    ctx.moveTo(innerX, y);
+    ctx.lineTo(innerX + innerW, y);
     ctx.stroke();
   }
+
+  // Glowing heating elements along top and bottom inner walls
+  ctx.strokeStyle = `rgba(255, 158, 68, ${0.55 + 0.35 * heatPulse})`;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = "#e06d2b";
+  ctx.shadowBlur = 12 * heatPulse;
+  for (const wallY of [innerY + 10, innerY + innerH - 10]) {
+    ctx.beginPath();
+    for (let x = innerX + 36; x <= innerX + innerW - 36; x += 18) {
+      const wave = Math.sin((x - innerX) * 0.18) * 3.5;
+      if (x === innerX + 36) ctx.moveTo(x, wallY + wave);
+      else ctx.lineTo(x, wallY + wave);
+    }
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+
+  // Crisp chamber boundary
+  ctx.strokeStyle = "#8c5a3c";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(innerX, innerY, innerW, innerH, 14);
+  ctx.stroke();
 
   // Chamber label
   ctx.fillStyle = "#b89b84";
   ctx.font = "600 12px system-ui, sans-serif";
   ctx.textAlign = "left";
-  ctx.fillText("KILN CHAMBER", pad + 16, pad + 24);
+  ctx.fillText("KILN CHAMBER", innerX + 14, innerY + 28);
   ctx.restore();
 }
 

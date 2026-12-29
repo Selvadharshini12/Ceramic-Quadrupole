@@ -38,6 +38,9 @@ body {
 
 #game-canvas {
   display: block;
+  width: min(960px, 100vw);
+  height: auto;
+  aspect-ratio: 16 / 9;
   background: radial-gradient(circle at 50% 60%, #2b1810 0%, #140c08 75%);
   border: 2px solid var(--kiln-border);
   border-radius: 10px;
